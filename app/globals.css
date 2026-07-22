@@ -1,0 +1,47 @@
+@import "tailwindcss";
+
+@theme {
+  /* SCHOOL LOOP palette */
+  --color-bg: #f6f5f0;
+  --color-surface: #ffffff;
+  --color-surface-soft: #faf9f6;
+  --color-ink: #172033;
+  --color-ink-soft: #5b6472;
+  --color-navy: #18213a;
+  --color-lime: #d9f85b;
+  --color-lime-bright: #efff82;
+  --color-purple: #5b5ce2;
+  --color-peach: #fff0e8;
+  --color-lavender: #eeedf5;
+  --color-mint: #eff5f1;
+  --color-border: #ececec;
+
+  --font-sans: var(--font-geist-sans), "Pretendard Variable", Pretendard,
+    -apple-system, "Segoe UI", sans-serif;
+
+  --radius: 0.875rem;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* thin scrollbars for the feed columns */
+.scroll-thin::-webkit-scrollbar {
+  width: 8px;
+}
+.scroll-thin::-webkit-scrollbar-thumb {
+  background: #dcdbd4;
+  border-radius: 999px;
+}
+.scroll-thin::-webkit-scrollbar-track {
+  background: transparent;
+}
