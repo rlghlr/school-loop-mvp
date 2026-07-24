@@ -1,36 +1,71 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useStore } from "@/contexts/StoreContext";
 import { Shield, Camera, Lock, Check } from "@/components/icons";
 import Link from "next/link";
 
+type School = {
+  code: string;
+  officeCode: string;
+  name: string;
+  office: string;
+  kind: string;
+  region: string;
+  address: string;
+  foundation: string;
+  homepage: string | null;
+};
+
 export default function BadgePage() {
   const { currentUser, verifyCurrentUser, users, login } = useStore();
-  const [selectedSchool, setSelectedSchool] = useState<string>("");
+  const [selectedSchool, setSelectedSchool] = useState<School | null>(null);
   const [schoolSearch, setSchoolSearch] = useState<string>("");
+  const [results, setResults] = useState<School[]>([]);
+  const [searching, setSearching] = useState<boolean>(false);
+  const [searchError, setSearchError] = useState<string>("");
   const [fileUrl, setFileUrl] = useState<string>("");
   const [consentChecked, setConsentChecked] = useState<boolean>(false);
   const [isVerifying, setIsVerifying] = useState<boolean>(false);
   const [verifyProgress, setVerifyProgress] = useState<number>(0);
   const [verifiedSuccess, setVerifiedSuccess] = useState<boolean>(false);
 
-  const mockSchools = [
-    "서울고등학교",
-    "경기고등학교",
-    "대원외국어고등학교",
-    "한영외국어고등학교",
-    "경복고등학교",
-    "용산고등학교",
-    "휘문고등학교",
-    "중동고등학교",
-    "상산고등학교",
-    "민족사관고등학교",
-  ];
+  // NEIS 공공데이터로 학교명 실시간 검색 (디바운스 350ms)
+  useEffect(() => {
+    const q = schoolSearch.trim();
+    if (selectedSchool || q.length < 2) {
+      setResults([]);
+      setSearchError("");
+      setSearching(false);
+      return;
+    }
+    const ctrl = new AbortController();
+    setSearching(true);
+    setSearchError("");
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/schools?q=${encodeURIComponent(q)}&kind=고등학교`,
+          { signal: ctrl.signal }
+        );
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.error || "검색 실패");
+        setResults(data.schools ?? []);
+      } catch (err) {
+        if ((err as Error).name !== "AbortError") {
+          setSearchError("학교 검색 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.");
+          setResults([]);
+        }
+      } finally {
+        setSearching(false);
+      }
+    }, 350);
 
-  const filteredSchools = mockSchools.filter((sch) =>
-    sch.toLowerCase().includes(schoolSearch.trim().toLowerCase())
-  );
+    return () => {
+      ctrl.abort();
+      clearTimeout(timer);
+    };
+  }, [schoolSearch, selectedSchool]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -52,12 +87,13 @@ export default function BadgePage() {
         if (prev >= 100) {
           clearInterval(timer);
           setTimeout(() => {
-            // Apply verify
-            if (currentUser) {
-              currentUser.verified = true;
-              currentUser.schoolName = selectedSchool;
-              // Trigger verify action in store (which saves to localStorage)
-              verifyCurrentUser();
+            // Apply verify — 실제 NEIS 학교 데이터를 스토어에 저장
+            if (currentUser && selectedSchool) {
+              verifyCurrentUser({
+                schoolName: selectedSchool.name,
+                schoolCode: selectedSchool.code,
+                schoolOffice: selectedSchool.office,
+              });
             }
             setIsVerifying(false);
             setVerifiedSuccess(true);
@@ -87,7 +123,7 @@ export default function BadgePage() {
 
   // Already verified success screen OR verified initially
   if (currentUser.verified || verifiedSuccess) {
-    const verifiedSchool = currentUser.schoolName || selectedSchool || "우리 학교";
+    const verifiedSchool = currentUser.schoolName || selectedSchool?.name || "우리 학교";
     return (
       <div className="flex flex-col items-center justify-center rounded-3xl border border-border bg-gradient-to-tr from-[#edfcf8] via-white to-surface px-6 py-16 text-center shadow-sm">
         <div className="grid h-20 w-20 place-items-center rounded-full bg-mint text-[#2f7d5b] animate-bounce shadow-md">
@@ -169,23 +205,31 @@ export default function BadgePage() {
                 placeholder="학교명 검색 (예: 서울고, 대원외고)"
                 className="w-full rounded-xl border border-border bg-surface-soft px-4 py-3 text-sm outline-none focus:border-purple/40"
               />
+              <p className="text-[11px] text-ink-soft">교육부 NEIS 공공데이터에서 실시간으로 검색합니다.</p>
 
-              {schoolSearch.trim() !== "" && !selectedSchool && (
-                <div className="mt-2 max-h-40 overflow-y-auto rounded-xl border border-border bg-surface shadow-sm">
-                  {filteredSchools.length === 0 ? (
+              {schoolSearch.trim().length >= 2 && !selectedSchool && (
+                <div className="mt-2 max-h-56 overflow-y-auto rounded-xl border border-border bg-surface shadow-sm">
+                  {searching ? (
+                    <p className="p-3 text-center text-xs text-ink-soft">검색 중…</p>
+                  ) : searchError ? (
+                    <p className="p-3 text-center text-xs text-red-500">{searchError}</p>
+                  ) : results.length === 0 ? (
                     <p className="p-3 text-center text-xs text-ink-soft">검색 결과가 없습니다.</p>
                   ) : (
-                    filteredSchools.map((sch) => (
+                    results.map((sch) => (
                       <button
-                        key={sch}
+                        key={sch.code}
                         type="button"
                         onClick={() => {
                           setSelectedSchool(sch);
-                          setSchoolSearch(sch);
+                          setSchoolSearch(sch.name);
                         }}
-                        className="flex w-full items-center p-3 text-left text-sm hover:bg-surface-soft transition"
+                        className="flex w-full flex-col items-start gap-0.5 border-b border-border p-3 text-left last:border-b-0 hover:bg-surface-soft transition"
                       >
-                        {sch}
+                        <span className="text-sm font-semibold text-navy">{sch.name}</span>
+                        <span className="text-[11px] text-ink-soft">
+                          {sch.office} · {sch.foundation} · {sch.address}
+                        </span>
                       </button>
                     ))
                   )}
@@ -193,15 +237,20 @@ export default function BadgePage() {
               )}
 
               {selectedSchool && (
-                <div className="mt-2 flex items-center justify-between rounded-xl bg-mint px-4 py-3 text-sm text-[#2f7d5b] border border-mint/20">
-                  <span>선택된 학교: <b>{selectedSchool}</b></span>
+                <div className="mt-2 flex items-start justify-between gap-3 rounded-xl bg-mint px-4 py-3 text-sm text-[#2f7d5b] border border-mint/20">
+                  <span className="flex flex-col gap-0.5">
+                    <span>선택된 학교: <b>{selectedSchool.name}</b></span>
+                    <span className="text-[11px] opacity-80">
+                      {selectedSchool.office} · 학교코드 {selectedSchool.code}
+                    </span>
+                  </span>
                   <button
                     type="button"
                     onClick={() => {
-                      setSelectedSchool("");
+                      setSelectedSchool(null);
                       setSchoolSearch("");
                     }}
-                    className="text-xs font-bold hover:underline"
+                    className="shrink-0 text-xs font-bold hover:underline"
                   >
                     변경
                   </button>
