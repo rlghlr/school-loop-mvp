@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useStore } from "@/contexts/StoreContext";
 import { Shield, Camera, Lock, Check } from "@/components/icons";
+import { verifyStudentId, type StudentIdCheck } from "@/lib/ocr";
 import Link from "next/link";
 
 type School = {
@@ -18,16 +19,20 @@ type School = {
 };
 
 export default function BadgePage() {
-  const { currentUser, verifyCurrentUser, users, login } = useStore();
+  const { currentUser, verifyCurrentUser } = useStore();
   const [selectedSchool, setSelectedSchool] = useState<School | null>(null);
   const [schoolSearch, setSchoolSearch] = useState<string>("");
   const [results, setResults] = useState<School[]>([]);
   const [searching, setSearching] = useState<boolean>(false);
   const [searchError, setSearchError] = useState<string>("");
   const [fileUrl, setFileUrl] = useState<string>("");
+  const [file, setFile] = useState<File | null>(null);
   const [consentChecked, setConsentChecked] = useState<boolean>(false);
   const [isVerifying, setIsVerifying] = useState<boolean>(false);
   const [verifyProgress, setVerifyProgress] = useState<number>(0);
+  const [verifyStage, setVerifyStage] = useState<string>("");
+  const [ocrError, setOcrError] = useState<string>("");
+  const [ocrResult, setOcrResult] = useState<StudentIdCheck | null>(null);
   const [verifiedSuccess, setVerifiedSuccess] = useState<boolean>(false);
 
   // NEIS 공공데이터로 학교명 실시간 검색 (디바운스 350ms)
@@ -68,41 +73,64 @@ export default function BadgePage() {
   }, [schoolSearch, selectedSchool]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      setFileUrl(URL.createObjectURL(file));
+    const f = e.target.files?.[0];
+    if (f) {
+      setFile(f);
+      setFileUrl(URL.createObjectURL(f));
+      setOcrError("");
+      setOcrResult(null);
     }
   };
 
-  const handleVerifySubmit = (e: React.FormEvent) => {
+  const handleVerifySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedSchool || !fileUrl || !consentChecked) return;
+    if (!selectedSchool || !file || !consentChecked || !currentUser) return;
 
     setIsVerifying(true);
-    setVerifyProgress(10);
+    setOcrError("");
+    setOcrResult(null);
+    setVerifyProgress(0);
+    setVerifyStage("학생증 이미지를 판독하는 중…");
 
-    // Simulate verification progress
-    const timer = setInterval(() => {
-      setVerifyProgress((prev) => {
-        if (prev >= 100) {
-          clearInterval(timer);
-          setTimeout(() => {
-            // Apply verify — 실제 NEIS 학교 데이터를 스토어에 저장
-            if (currentUser && selectedSchool) {
-              verifyCurrentUser({
-                schoolName: selectedSchool.name,
-                schoolCode: selectedSchool.code,
-                schoolOffice: selectedSchool.office,
-              });
-            }
-            setIsVerifying(false);
-            setVerifiedSuccess(true);
-          }, 300);
-          return 100;
-        }
-        return prev + 15;
+    try {
+      // 브라우저에서 학생증 OCR 판독 → 선택한 학교명/이름과 대조
+      const result = await verifyStudentId({
+        image: file,
+        schoolName: selectedSchool.name,
+        userName: currentUser.name,
+        onProgress: (ratio) => {
+          // OCR 판독 0~90%, 마지막 대조/심사 단계 90~100%
+          setVerifyProgress(Math.min(90, Math.round(ratio * 90)));
+        },
       });
-    }, 200);
+
+      setVerifyStage("학적 정보를 대조하는 중…");
+      setVerifyProgress(100);
+      setOcrResult(result);
+
+      // 살짝 텀을 두어 심사 진행 느낌 유지
+      await new Promise((r) => setTimeout(r, 500));
+
+      if (result.passed) {
+        // 실제 NEIS 학교 데이터를 스토어에 저장
+        verifyCurrentUser({
+          schoolName: selectedSchool.name,
+          schoolCode: selectedSchool.code,
+          schoolOffice: selectedSchool.office,
+        });
+        setIsVerifying(false);
+        setVerifiedSuccess(true);
+      } else {
+        // 판독 실패 — 사유를 안내하고 다시 시도하도록
+        setOcrError(result.reason);
+        setIsVerifying(false);
+      }
+    } catch {
+      setOcrError(
+        "학생증 판독 중 오류가 발생했습니다. 네트워크 상태를 확인하고 다시 시도해주세요."
+      );
+      setIsVerifying(false);
+    }
   };
 
   if (!currentUser) {
@@ -176,9 +204,11 @@ export default function BadgePage() {
               <Shield size={36} className="text-purple animate-pulse" />
             </div>
             <strong className="mt-6 text-base font-extrabold text-navy">
-              학적 증명 분석 및 심사 중…
+              {verifyStage || "학적 증명 분석 및 심사 중…"}
             </strong>
-            <p className="mt-1 text-xs text-ink-soft">NEIS 학교 데이터베이스 검토 중입니다.</p>
+            <p className="mt-1 text-xs text-ink-soft">
+              학생증 이미지는 브라우저에서만 판독되며 서버로 전송되지 않습니다.
+            </p>
 
             <div className="mt-8 w-full max-w-xs overflow-hidden rounded-full bg-surface-soft border border-border">
               <div
@@ -266,7 +296,7 @@ export default function BadgePage() {
                 </span>
                 학생증 또는 모바일 학생증 첨부
               </label>
-              <p className="text-[11px] text-ink-soft">이름, 학교명, 학년 등이 잘 보이도록 캡처본 또는 촬영 이미지를 업로드해주세요.</p>
+              <p className="text-[11px] text-ink-soft">업로드한 학생증은 브라우저에서 자동 판독(OCR)되어 학교명·이름을 대조합니다. 글자가 선명하게 보이도록 캡처본 또는 촬영 이미지를 올려주세요.</p>
 
               <label className="relative flex aspect-[16/9] max-w-md cursor-pointer flex-col items-center justify-center gap-2 overflow-hidden rounded-2xl border-2 border-dashed border-border bg-surface-soft text-center transition hover:border-purple/40">
                 {fileUrl ? (
@@ -303,6 +333,24 @@ export default function BadgePage() {
               </label>
             </div>
 
+            {/* OCR 판독 실패 안내 */}
+            {ocrError && (
+              <div className="flex flex-col gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs leading-relaxed text-red-600">
+                <span className="font-bold">학생증을 확인하지 못했습니다</span>
+                <span>{ocrError}</span>
+                {ocrResult && ocrResult.rawText.trim() && (
+                  <details className="mt-1">
+                    <summary className="cursor-pointer font-semibold text-red-500/80 hover:underline">
+                      판독된 내용 보기
+                    </summary>
+                    <pre className="mt-1 max-h-28 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-white/60 p-2 text-[11px] text-ink-soft">
+                      {ocrResult.rawText.trim()}
+                    </pre>
+                  </details>
+                )}
+              </div>
+            )}
+
             {/* Submit Button */}
             <button
               type="submit"
@@ -310,7 +358,7 @@ export default function BadgePage() {
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-purple py-3.5 text-sm font-bold text-white shadow-md transition hover:bg-purple/90 disabled:opacity-40 disabled:hover:bg-purple"
             >
               <Check size={18} />
-              인증 신청서 제출하기
+              학생증 판독하고 인증하기
             </button>
           </form>
         )}
