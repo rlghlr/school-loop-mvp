@@ -7,6 +7,8 @@ export type User = {
   verified: boolean;
   accent: AccentColor;
   schoolName?: string;
+  schoolCode?: string; // NEIS 표준학교코드
+  schoolOffice?: string; // 시도교육청명
 };
 
 export type Comment = {

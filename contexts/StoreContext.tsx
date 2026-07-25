@@ -62,7 +62,7 @@ type StoreValue = {
   // actions
   login: (name: string, handle: string) => void;
   logout: () => void;
-  verifyCurrentUser: () => void;
+  verifyCurrentUser: (school?: { schoolName?: string; schoolCode?: string; schoolOffice?: string }) => void;
   addPost: (input: { body: string; topic: string; image?: string; mediaType?: "image" | "video" }) => void;
   toggleLike: (postId: string) => void;
   toggleSave: (postId: string) => void;
@@ -245,12 +245,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setChats([]);
   }, []);
 
-  const verifyCurrentUser = useCallback(() => {
-    if (!currentUserId) return requireLogin();
-    setUsers((prev) =>
-      prev.map((u) => (u.id === currentUserId ? { ...u, verified: true } : u))
-    );
-  }, [currentUserId, requireLogin]);
+  const verifyCurrentUser = useCallback(
+    (school?: { schoolName?: string; schoolCode?: string; schoolOffice?: string }) => {
+      if (!currentUserId) return requireLogin();
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.id === currentUserId
+            ? {
+                ...u,
+                verified: true,
+                ...(school?.schoolName ? { schoolName: school.schoolName } : {}),
+                ...(school?.schoolCode ? { schoolCode: school.schoolCode } : {}),
+                ...(school?.schoolOffice ? { schoolOffice: school.schoolOffice } : {}),
+              }
+            : u
+        )
+      );
+    },
+    [currentUserId, requireLogin]
+  );
 
   const addPost = useCallback(
     ({ body, topic: t, image, mediaType }: { body: string; topic: string; image?: string; mediaType?: "image" | "video" }) => {
