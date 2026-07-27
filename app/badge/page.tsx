@@ -39,15 +39,12 @@ export default function BadgePage() {
   useEffect(() => {
     const q = schoolSearch.trim();
     if (selectedSchool || q.length < 2) {
-      setResults([]);
-      setSearchError("");
-      setSearching(false);
       return;
     }
     const ctrl = new AbortController();
-    setSearching(true);
-    setSearchError("");
     const timer = setTimeout(async () => {
+      setSearching(true);
+      setSearchError("");
       try {
         const res = await fetch(
           `/api/schools?q=${encodeURIComponent(q)}&kind=고등학교`,
@@ -75,6 +72,22 @@ export default function BadgePage() {
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
     if (f) {
+      if (!f.type.startsWith("image/")) {
+        setFile(null);
+        setFileUrl("");
+        setOcrError("JPG, PNG 등 이미지 파일만 업로드할 수 있습니다.");
+        setOcrResult(null);
+        e.target.value = "";
+        return;
+      }
+      if (f.size > 10 * 1024 * 1024) {
+        setFile(null);
+        setFileUrl("");
+        setOcrError("이미지 용량은 10MB 이하만 업로드할 수 있습니다.");
+        setOcrResult(null);
+        e.target.value = "";
+        return;
+      }
       setFile(f);
       setFileUrl(URL.createObjectURL(f));
       setOcrError("");
@@ -231,7 +244,12 @@ export default function BadgePage() {
               <input
                 type="text"
                 value={schoolSearch}
-                onChange={(e) => setSchoolSearch(e.target.value)}
+                onChange={(e) => {
+                  setSchoolSearch(e.target.value);
+                  setSearchError("");
+                  setOcrError("");
+                  setOcrResult(null);
+                }}
                 placeholder="학교명 검색 (예: 서울고, 대원외고)"
                 className="w-full rounded-xl border border-border bg-surface-soft px-4 py-3 text-sm outline-none focus:border-purple/40"
               />
@@ -296,7 +314,11 @@ export default function BadgePage() {
                 </span>
                 학생증 또는 모바일 학생증 첨부
               </label>
-              <p className="text-[11px] text-ink-soft">업로드한 학생증은 브라우저에서 자동 판독(OCR)되어 학교명·이름을 대조합니다. 글자가 선명하게 보이도록 캡처본 또는 촬영 이미지를 올려주세요.</p>
+              <p className="text-[11px] text-ink-soft">
+                업로드한 학생증은 브라우저에서 자동 판독(OCR)되며,
+                선택한 학교명과 프로필 이름 <b>{currentUser.name}</b>이 모두
+                확인되어야 통과합니다.
+              </p>
 
               <label className="relative flex aspect-[16/9] max-w-md cursor-pointer flex-col items-center justify-center gap-2 overflow-hidden rounded-2xl border-2 border-dashed border-border bg-surface-soft text-center transition hover:border-purple/40">
                 {fileUrl ? (
@@ -306,7 +328,7 @@ export default function BadgePage() {
                   <>
                     <Camera size={28} className="text-ink-soft" />
                     <span className="text-xs font-bold text-navy">증빙자료 첨부하기</span>
-                    <span className="text-[10px] text-ink-soft">JPG, PNG 파일 업로드</span>
+                    <span className="text-[10px] text-ink-soft">JPG, PNG · 최대 10MB</span>
                   </>
                 )}
                 <input
@@ -338,6 +360,31 @@ export default function BadgePage() {
               <div className="flex flex-col gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs leading-relaxed text-red-600">
                 <span className="font-bold">학생증을 확인하지 못했습니다</span>
                 <span>{ocrError}</span>
+                {ocrResult && (
+                  <div className="mt-1 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    <span
+                      className={`rounded-lg px-2.5 py-2 font-semibold ${
+                        ocrResult.schoolMatched
+                          ? "bg-emerald-100 text-emerald-700"
+                          : "bg-white/70 text-red-600"
+                      }`}
+                    >
+                      {ocrResult.schoolMatched ? "✓" : "✕"} 학교명 대조
+                    </span>
+                    <span
+                      className={`rounded-lg px-2.5 py-2 font-semibold ${
+                        ocrResult.nameMatched
+                          ? "bg-emerald-100 text-emerald-700"
+                          : "bg-white/70 text-red-600"
+                      }`}
+                    >
+                      {ocrResult.nameMatched ? "✓" : "✕"} 이름 대조
+                    </span>
+                    <span className="rounded-lg bg-white/70 px-2.5 py-2 font-semibold text-ink-soft">
+                      OCR 신뢰도 {Math.round(ocrResult.ocrConfidence)}%
+                    </span>
+                  </div>
+                )}
                 {ocrResult && ocrResult.rawText.trim() && (
                   <details className="mt-1">
                     <summary className="cursor-pointer font-semibold text-red-500/80 hover:underline">

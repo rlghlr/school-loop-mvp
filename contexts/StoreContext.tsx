@@ -62,6 +62,10 @@ type StoreValue = {
   // actions
   login: (name: string, handle: string) => void;
   logout: () => void;
+  updateProfile: (input: { name: string; handle: string }) => {
+    ok: boolean;
+    error?: string;
+  };
   verifyCurrentUser: (school?: { schoolName?: string; schoolCode?: string; schoolOffice?: string }) => void;
   addPost: (input: { body: string; topic: string; image?: string; mediaType?: "image" | "video" }) => void;
   toggleLike: (postId: string) => void;
@@ -244,6 +248,60 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setCurrentUserId(null);
     setChats([]);
   }, []);
+
+  const updateProfile = useCallback(
+    ({ name, handle }: { name: string; handle: string }) => {
+      if (!currentUserId) {
+        requireLogin();
+        return { ok: false, error: "로그인이 필요합니다." };
+      }
+
+      const cleanName = name.trim();
+      const cleanHandle = handle.replace(/^@/, "").trim();
+
+      if (!cleanName) {
+        return { ok: false, error: "이름을 입력해주세요." };
+      }
+      if (!cleanHandle) {
+        return { ok: false, error: "핸들을 입력해주세요." };
+      }
+      if (!/^[a-zA-Z0-9._]+$/.test(cleanHandle)) {
+        return {
+          ok: false,
+          error: "핸들은 영문, 숫자, 마침표, 밑줄만 사용할 수 있습니다.",
+        };
+      }
+      if (
+        users.some(
+          (u) => u.id !== currentUserId && u.handle.toLowerCase() === cleanHandle.toLowerCase()
+        )
+      ) {
+        return { ok: false, error: "이미 사용 중인 핸들입니다." };
+      }
+
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.id === currentUserId
+            ? { ...u, name: cleanName, handle: cleanHandle }
+            : u
+        )
+      );
+      setPosts((prev) =>
+        prev.map((post) =>
+          post.authorId === currentUserId
+            ? {
+                ...post,
+                authorName: cleanName,
+                handle: cleanHandle,
+              }
+            : post
+        )
+      );
+
+      return { ok: true };
+    },
+    [currentUserId, requireLogin, users]
+  );
 
   const verifyCurrentUser = useCallback(
     (school?: { schoolName?: string; schoolCode?: string; schoolOffice?: string }) => {
@@ -573,6 +631,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     closeLoop: () => setLoopOpen(false),
     login,
     logout,
+    updateProfile,
     verifyCurrentUser,
     addPost,
     toggleLike,

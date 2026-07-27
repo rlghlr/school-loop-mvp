@@ -6,13 +6,26 @@ import PostCard from "@/components/PostCard";
 import { Shield, Book, Bookmark, User, Check } from "@/components/icons";
 
 export default function ProfilePage() {
-  const { currentUser, posts, users, logout, login } = useStore();
+  const { currentUser, posts, logout, updateProfile } = useStore();
   const [activeTab, setActiveTab] = useState<"my" | "saved">("my");
 
   // Profile editing local state
-  const [editName, setEditName] = useState(currentUser?.name || "");
-  const [editHandle, setEditHandle] = useState(currentUser?.handle || "");
+  const [editDraft, setEditDraft] = useState<{
+    userId: string;
+    name: string;
+    handle: string;
+  } | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [saveError, setSaveError] = useState("");
+
+  const editName =
+    editDraft && editDraft.userId === currentUser?.id
+      ? editDraft.name
+      : currentUser?.name || "";
+  const editHandle =
+    editDraft && editDraft.userId === currentUser?.id
+      ? editDraft.handle
+      : currentUser?.handle || "";
 
   const myPosts = useMemo(() => {
     if (!currentUser) return [];
@@ -26,26 +39,16 @@ export default function ProfilePage() {
 
   const handleProfileSave = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentUser || !editName.trim()) return;
+    if (!currentUser) return;
 
-    // Mutate the user in our seed users state in the store context
-    // In our StoreContext: users is state, we can modify it directly since it is referenced in local state, or let's update it in place.
-    // Wait, the StoreContext does not have an editProfile action directly, but we can update in place or log in with new values.
-    // Actually, in StoreContext, we can login(editName, editHandle) or modify users list.
-    // To make it super robust, let's update the currentUser fields directly, and update users state.
-    // Since users is kept in StoreContext, let's see. If we don't have a direct saveProfile action, we can update in place or call login.
-    // Let's call login which handles either creating or switching. Wait, login(name, handle) finds existing handle and switches to it, or creates one.
-    // Let's modify users list directly in currentUser!
-    currentUser.name = editName.trim();
-    currentUser.handle = editHandle.trim().replace(/^@/, "");
-
-    // Also update users array
-    const userIdx = users.findIndex((u) => u.id === currentUser.id);
-    if (userIdx !== -1) {
-      users[userIdx].name = currentUser.name;
-      users[userIdx].handle = currentUser.handle;
+    const result = updateProfile({ name: editName, handle: editHandle });
+    if (!result.ok) {
+      setSaveSuccess(false);
+      setSaveError(result.error || "프로필 저장에 실패했습니다.");
+      return;
     }
 
+    setSaveError("");
     setSaveSuccess(true);
     setTimeout(() => setSaveSuccess(false), 2000);
   };
@@ -157,7 +160,14 @@ export default function ProfilePage() {
                 <input
                   type="text"
                   value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
+                  onChange={(e) => {
+                    setEditDraft({
+                      userId: currentUser.id,
+                      name: e.target.value,
+                      handle: editHandle,
+                    });
+                    setSaveError("");
+                  }}
                   className="mt-1 w-full rounded-xl border border-border bg-surface-soft px-3.5 py-2.5 text-sm font-medium outline-none focus:border-purple/40"
                 />
               </label>
@@ -168,15 +178,27 @@ export default function ProfilePage() {
                   <input
                     type="text"
                     value={editHandle}
-                    onChange={(e) => setEditHandle(e.target.value)}
+                    onChange={(e) => {
+                      setEditDraft({
+                        userId: currentUser.id,
+                        name: editName,
+                        handle: e.target.value,
+                      });
+                      setSaveError("");
+                    }}
                     className="w-full bg-transparent py-2.5 pl-0.5 text-sm font-medium outline-none"
                   />
                 </div>
               </label>
             </div>
+            {saveError && (
+              <p role="alert" className="text-xs font-semibold text-[#e55364]">
+                {saveError}
+              </p>
+            )}
             <button
               type="submit"
-              disabled={!editName.trim()}
+              disabled={!editName.trim() || !editHandle.trim()}
               className="mt-2 flex items-center justify-center gap-1.5 rounded-xl bg-navy py-3 text-xs font-bold text-white transition hover:opacity-90 disabled:opacity-40"
             >
               {saveSuccess ? (

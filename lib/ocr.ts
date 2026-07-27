@@ -55,7 +55,7 @@ function containsRatio(haystack: string, needle: string): number {
 export type StudentIdInput = {
   image: string | File | Blob; // data URL, 객체 URL 또는 파일
   schoolName: string; // 선택한 학교명
-  userName?: string; // 로그인 사용자 이름 (있으면 보조 대조)
+  userName: string; // 로그인 사용자 이름 (필수 대조)
   onProgress?: OcrProgress;
 };
 
@@ -88,8 +88,8 @@ export async function verifyStudentId({
   }
   const schoolMatched = schoolMatchRatio >= SCHOOL_PASS_THRESHOLD;
 
-  // 이름 대조 (보조 신호): 이름이 그대로 들어있는지
-  const normName = normalize(userName ?? "");
+  // 이름 대조: 로그인 사용자 이름이 학생증에 그대로 있어야 함
+  const normName = normalize(userName);
   const nameMatched = normName.length >= 2 && normText.includes(normName);
 
   // 최종 판단
@@ -99,13 +99,15 @@ export async function verifyStudentId({
   if (normText.length < 4) {
     reason =
       "학생증에서 글자를 거의 읽지 못했습니다. 이름·학교명이 선명하게 보이도록 밝은 곳에서 다시 촬영해주세요.";
-  } else if (schoolMatched) {
-    passed = true;
-    reason = nameMatched
-      ? "학생증에서 학교명과 이름이 모두 확인되었습니다."
-      : "학생증에서 선택한 학교명이 확인되었습니다.";
+  } else if (!schoolMatched && !nameMatched) {
+    reason = `학생증에서 '${schoolName}' 학교명과 '${userName}' 이름을 모두 확인하지 못했습니다. 선택한 학교와 로그인 이름을 확인하고 다시 촬영해주세요.`;
+  } else if (!schoolMatched) {
+    reason = `이름은 확인했지만 '${schoolName}' 학교명을 확인하지 못했습니다. 학교명이 선명하게 보이도록 다시 촬영해주세요.`;
+  } else if (!nameMatched) {
+    reason = `학교명은 확인했지만 로그인 이름 '${userName}'을 확인하지 못했습니다. 프로필 이름과 학생증 이름이 같은지 확인해주세요.`;
   } else {
-    reason = `학생증에서 '${schoolName}' 학교명을 확인하지 못했습니다. 선택한 학교가 맞는지 확인하고, 학교명이 잘 보이는 이미지를 올려주세요.`;
+    passed = true;
+    reason = "학생증에서 학교명과 이름이 모두 확인되었습니다.";
   }
 
   return {
